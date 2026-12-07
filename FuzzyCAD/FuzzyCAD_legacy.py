@@ -1447,8 +1447,10 @@ def _accept(mark):
             comp = ent.body.parentComponent
             amount = float(mark["amount"])
             if abs(amount) > 1e-9:
-                faces = adsk.core.ObjectCollection.create()
-                faces.add(ent)
+                face = adsk.fusion.BRepFace.cast(ent)
+                if face is None or not face.isValid:
+                    raise RuntimeError('Thickness requires a valid BRepFace')
+                faces = [face]
                 features = comp.features.offsetFacesFeatures
                 inp = features.createInput(faces, adsk.core.ValueInput.createByReal(amount))
                 features.add(inp)
