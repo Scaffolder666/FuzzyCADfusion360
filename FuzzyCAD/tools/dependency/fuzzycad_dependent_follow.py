@@ -114,6 +114,21 @@ def install(m):
         dz = max(0.0, bmn.z - amx.z, amn.z - bmx.z)
         return math.sqrt(dx * dx + dy * dy + dz * dz)
 
+    def proximity(a, b, tol):
+        """Broad-phase AABB followed by native minimum-distance measurement.
+        Measurement failure is not evidence of adjacency.
+        """
+        if bbox_gap(a.boundingBox, b.boundingBox) > tol:
+            return None
+        try:
+            result = m._app.measureManager.measureMinimumDistance(a, b)
+            if result is None or float(result.value) > tol:
+                return None
+            return result
+        except Exception:
+            log("minimum-distance measurement unavailable")
+            return None
+
     def all_bodies(design):
         """Every solid body instance: root bodies plus occurrence proxies."""
         out = []
@@ -162,13 +177,13 @@ def install(m):
                         continue
                 except Exception:
                     pass
-                if bbox_gap(pbb, b.boundingBox) <= tol:
+                if proximity(primary, b, tol) is not None:
                     out.append(b)
             except Exception:
                 continue
         log("DETECT dependents primary={} found={} tol_mm={:.2f}".format(
             getattr(primary, "name", "body"), len(out), tol * 10.0))
-        return out[:12]
+        return out
 
     m._follow_detect_dependents = detect_dependents
 
@@ -407,25 +422,34 @@ def install(m):
                         continue
                 except Exception:
                     pass
-                if bbox_gap(target, b.boundingBox) <= tol:
+                if proximity(ent if tool == 'extrude' else primary, b, tol) is not None:
                     out.append(b)
             except Exception:
                 continue
         log("DETECT flex deps tool={} found={}".format(tool, len(out)))
-        return out[:12]
+        return out
 
     def apply_flex(mark, deps):
         design = m._design()
         plan = []
         for b in deps:
             try:
-                c = m._bbox_center_size(b)[0]
+                primary = m._body.get(mark["id"])
+                if mark.get("tool") in ("scale", "scale_axis"):
+                    result = m._app.measureManager.measureMinimumDistance(primary, b)
+                    if result is None or result.positionOne is None:
+                        raise RuntimeError("No reliable closest point on primary body")
+                    q = result.positionOne
+                    c = [q.x, q.y, q.z]
+                else:
+                    c = m._bbox_center_size(b)[0]
                 disp = displacement(mark, c)
                 plan.append((b, body_token(b), disp))
                 log("FLEX plan handle={} disp=({:.3f}, {:.3f}, {:.3f})".format(
                     body_token(b), disp[0], disp[1], disp[2]))
             except Exception:
                 log("FLEX plan failed\n{}".format(m.traceback.format_exc()))
+                return False
         ok = old_accept(mark)
         moved = 0
         if ok:
@@ -449,6 +473,10 @@ def install(m):
                 except Exception:
                     log("FLEX translate failed\n{}".format(m.traceback.format_exc()))
             log("FLEX moved {} of {} (tool={})".format(moved, len(plan), mark.get("tool")))
+            expected = sum(1 for _, _, d in plan if any(abs(x) > 1e-9 for x in d))
+            if moved != expected:
+                m._ui.messageBox('Partial transformation: inspect the model and undo if needed before retrying.')
+                return False
         return ok
 
     RIGID_TOOLS = ("move", "rotate")
@@ -517,6 +545,14 @@ def install(m):
         if tool in RIGID_TOOLS:
             design = m._design()
             approved_bodies, built_on_bodies = follow_scope_bodies(mark)
+            if built_on_bodies:
+                highlight(built_on_bodies, True)
+                try:
+                    include_new = confirm(len(built_on_bodies))
+                finally:
+                    highlight(built_on_bodies, False)
+                if not include_new:
+                    built_on_bodies = []
             specs = [(b, body_token(b)) for b in approved_bodies + built_on_bodies]
             log("MOVE/ROTATE carry scope={} approved_neighbours={} built_on_top={}".format(
                 mark.get("move_scope", "only"), len(approved_bodies), len(built_on_bodies)))
@@ -524,6 +560,9 @@ def install(m):
             if ok and specs:
                 moved = carry_bodies(rigid_matrix(mark), specs, design)
                 log("carried {} of {} dependant bodies".format(moved, len(specs)))
+                if moved != len(specs):
+                    m._ui.messageBox('Partial transformation: inspect the model and undo if needed before retrying.')
+                    return False
             return ok
 
         if tool in FLEX_TOOLS:
@@ -533,6 +572,14 @@ def install(m):
                 attached_bodies, built_on_bodies = follow_scope_bodies(mark)
                 log("SCALE carry scope={} attached={} built_on_top={}".format(
                     mark.get("move_scope", "only"), len(attached_bodies), len(built_on_bodies)))
+                if built_on_bodies:
+                    highlight(built_on_bodies, True)
+                    try:
+                        include_new = confirm(len(built_on_bodies))
+                    finally:
+                        highlight(built_on_bodies, False)
+                    if not include_new:
+                        built_on_bodies = []
                 return apply_flex(mark, attached_bodies + built_on_bodies)
 
             # Extrude (and any scale with no selection-time answer) keeps the
