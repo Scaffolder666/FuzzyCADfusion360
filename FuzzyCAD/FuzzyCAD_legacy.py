@@ -1446,16 +1446,36 @@ def _accept(mark):
         elif tool == "extrude":
             comp = ent.body.parentComponent
             ext = comp.features.extrudeFeatures
-            # Two-way extrude, like native Fusion: dragging the face outward
-            # (positive depth) joins/adds material; dragging it inward (negative
-            # depth) cuts into the body. The signed distance carries the direction.
+            # Restrict thickness changes to the selected body. A native
+            # Join extrusion can absorb other touching bodies.
+            primary = ent.body
             amount = mark["amount"]
-            op = (adsk.fusion.FeatureOperations.CutFeatureOperation
-                  if amount < 0 else
-                  adsk.fusion.FeatureOperations.JoinFeatureOperation)
-            ei = ext.createInput(ent, op)
-            ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(amount))
-            ext.add(ei)
+            if amount < 0:
+                ei = ext.createInput(ent, adsk.fusion.FeatureOperations.CutFeatureOperation)
+                ei.participantBodies = [primary]
+                ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(amount))
+                ext.add(ei)
+            elif amount > 0:
+                ei = ext.createInput(ent, adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+                ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(amount))
+                feat = ext.add(ei)
+                try:
+                    tools = adsk.core.ObjectCollection.create()
+                    for i in range(feat.bodies.count):
+                        tools.add(feat.bodies.item(i))
+                    if tools.count == 0:
+                        raise RuntimeError("Thickness extrusion created no tool body")
+                    combine = comp.features.combineFeatures
+                    ci = combine.createInput(primary, tools)
+                    ci.operation = adsk.fusion.FeatureOperations.JoinFeatureOperation
+                    ci.isKeepToolBodies = False
+                    combine.add(ci)
+                except Exception:
+                    try:
+                        feat.deleteMe()
+                    except Exception:
+                        pass
+                    raise
         elif tool == "fillet":
             comp = ent.body.parentComponent
             fil = comp.features.filletFeatures
