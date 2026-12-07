@@ -13,11 +13,11 @@ def install(m):
     old_focus_camera = m._focus_camera
     old_run = m.run
 
-    # Card focus should feel like inspection, not a camera jump.  Keep enough
-    # context around the object and never zoom out from the user's current view.
-    ZOOM_FACTOR = 0.78
-    MAX_BODY_FRAMES = 4.5
-    MIN_BODY_FRAMES = 1.9
+    # Card focus zooms in harder so the clicked object clearly fills the view,
+    # while still keeping the viewing orientation and never zooming out.
+    ZOOM_FACTOR = 0.55
+    MAX_BODY_FRAMES = 3.0
+    MIN_BODY_FRAMES = 1.3
     BODY_TOOLS = {"move", "rotate", "scale", "scale_axis", "rough"}
     EDIT_CMD_ID = "FuzzyCAD_EditExistingProposal"
     state = {"pending_edit_id": None}
