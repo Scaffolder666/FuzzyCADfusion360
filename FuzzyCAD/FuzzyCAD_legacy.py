@@ -1726,6 +1726,10 @@ def _ensure_palettes():
         h = PaletteHTMLHandler(); side.incomingFromHTML.add(h); _handlers.append(h)
     else:
         side.isVisible = True
+    try:
+        side.setMinimumSize(220, 180)
+    except Exception:
+        pass
     bar = palettes.itemById(TOOLBAR_ID)
     if bar is None:
         bar = palettes.add(TOOLBAR_ID, "FuzzyCAD Tools", TOOLBAR_URL, True, True, True, 720, 96)
@@ -1733,6 +1737,10 @@ def _ensure_palettes():
         h2 = PaletteHTMLHandler(); bar.incomingFromHTML.add(h2); _handlers.append(h2)
     else:
         bar.isVisible = True
+    try:
+        bar.setMinimumSize(160, 96)
+    except Exception:
+        pass
 
 
 class ShowPaletteCreated(adsk.core.CommandCreatedEventHandler):
