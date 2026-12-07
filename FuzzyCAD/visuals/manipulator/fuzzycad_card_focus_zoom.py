@@ -65,36 +65,38 @@ def install(m):
                 return False
 
             size = max(float(mark.get("size", 1.0) or 1.0), 0.2)
-            desired = min(current * ZOOM_FACTOR, size * MAX_BODY_FRAMES)
-            desired = max(desired, size * MIN_BODY_FRAMES)
-            desired = min(desired, current)  # a card click must never zoom out
-            ratio = desired / current
+            try:
+                bb = m._body[mark["id"]].boundingBox
+                size = max(bb.maxPoint.distanceTo(bb.minPoint), 0.2)
+            except Exception:
+                pass
 
-            # Preserve the exact view direction. Only retarget and move the eye
-            # along the existing view ray, which avoids disorienting rotations.
+            # Orthographic magnification is controlled by viewExtents,
+            # not by the distance between eye and target.
+            perspective = camera.cameraType == adsk.core.CameraTypes.PerspectiveCameraType
+            ratio = 1.0
+            if perspective:
+                desired = min(current, max(size * MIN_BODY_FRAMES,
+                              min(current * ZOOM_FACTOR, size * MAX_BODY_FRAMES)))
+                ratio = desired / current
+
             camera.target = target
             camera.eye = adsk.core.Point3D.create(
                 target.x + vx * ratio,
                 target.y + vy * ratio,
                 target.z + vz * ratio)
 
-            # Orthographic Fusion views need extents as well as eye movement.
-            try:
-                ext = camera.getExtents()
-                width = height = None
-                if isinstance(ext, tuple):
-                    if len(ext) >= 3 and isinstance(ext[0], bool):
-                        if ext[0]:
-                            width, height = float(ext[1]), float(ext[2])
-                    elif len(ext) >= 2:
-                        width, height = float(ext[0]), float(ext[1])
-                if width and height and ratio < 0.999:
-                    camera.setExtents(width * ratio, height * ratio)
-            except Exception:
-                pass
+            if not perspective:
+                try:
+                    extent = float(camera.viewExtents)
+                    camera.viewExtents = min(extent, size / 0.65)
+                except Exception as exc:
+                    m._app.log("FuzzyCAD focus viewExtents failed: {}".format(exc))
 
-            camera.isSmoothTransition = True
+            # Apply immediately before the native edit command opens.
+            camera.isSmoothTransition = False
             viewport.camera = camera
+            viewport.refresh()
             return True
         except Exception:
             return False
