@@ -1445,37 +1445,13 @@ def _accept(mark):
             _scale_about_center(comp, coll, mark["anchor"], mark["factor"])
         elif tool == "extrude":
             comp = ent.body.parentComponent
-            ext = comp.features.extrudeFeatures
-            # Restrict thickness changes to the selected body. A native
-            # Join extrusion can absorb other touching bodies.
-            primary = ent.body
-            amount = mark["amount"]
-            if amount < 0:
-                ei = ext.createInput(ent, adsk.fusion.FeatureOperations.CutFeatureOperation)
-                ei.participantBodies = [primary]
-                ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(amount))
-                ext.add(ei)
-            elif amount > 0:
-                ei = ext.createInput(ent, adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
-                ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(amount))
-                feat = ext.add(ei)
-                try:
-                    tools = adsk.core.ObjectCollection.create()
-                    for i in range(feat.bodies.count):
-                        tools.add(feat.bodies.item(i))
-                    if tools.count == 0:
-                        raise RuntimeError("Thickness extrusion created no tool body")
-                    combine = comp.features.combineFeatures
-                    ci = combine.createInput(primary, tools)
-                    ci.operation = adsk.fusion.FeatureOperations.JoinFeatureOperation
-                    ci.isKeepToolBodies = False
-                    combine.add(ci)
-                except Exception:
-                    try:
-                        feat.deleteMe()
-                    except Exception:
-                        pass
-                    raise
+            amount = float(mark["amount"])
+            if abs(amount) > 1e-9:
+                faces = adsk.core.ObjectCollection.create()
+                faces.add(ent)
+                features = comp.features.offsetFacesFeatures
+                inp = features.createInput(faces, adsk.core.ValueInput.createByReal(amount))
+                features.add(inp)
         elif tool == "fillet":
             comp = ent.body.parentComponent
             fil = comp.features.filletFeatures
